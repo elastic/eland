@@ -63,8 +63,7 @@ extras = {
         "torch==2.7.1",
         "tqdm",
         "sentence-transformers>=5.2.0,<6.0.0",
-        # sentencepiece is a required dependency for the slow tokenizers
-        # https://huggingface.co/transformers/v4.4.2/migration.html#sentencepiece-is-removed-from-the-required-dependencies
+        # sentencepiece converts checkpoints without tokenizer.json to the Rust tokenizer
         "transformers[sentencepiece]>=5.10.1,!=5.20.0,<6.0.0",
     ],
 }
