@@ -58,7 +58,7 @@ class _QuestionAnsweringWrapperModule(nn.Module):  # type: ignore
     @staticmethod
     def from_pretrained(model_id: str, *, token: str | None = None) -> Any | None:
         model = AutoModelForQuestionAnswering.from_pretrained(
-            model_id, token=token, torchscript=True
+            model_id, token=token, return_dict=False, dtype=torch.float32
         )
         if isinstance(
             model.config,
@@ -165,7 +165,9 @@ class _SentenceTransformerWrapperModule(nn.Module):  # type: ignore
     def __init__(self, model: PreTrainedModel, output_key: str = DEFAULT_OUTPUT_KEY):
         super().__init__()
         self._hf_model = model
-        self._st_model = SentenceTransformer(model.config.name_or_path)
+        self._st_model = SentenceTransformer(
+            model.config.name_or_path, model_kwargs={"dtype": torch.float32}
+        )
         self._output_key = output_key
         self.config = model.config
 
@@ -180,7 +182,9 @@ class _SentenceTransformerWrapperModule(nn.Module):  # type: ignore
         token: str | None = None,
         output_key: str = DEFAULT_OUTPUT_KEY,
     ) -> Any | None:
-        model = AutoModel.from_pretrained(model_id, token=token, torchscript=True)
+        model = AutoModel.from_pretrained(
+            model_id, token=token, return_dict=False, dtype=torch.float32
+        )
         if isinstance(
             tokenizer,
             (
@@ -295,7 +299,7 @@ class _DPREncoderWrapper(nn.Module):  # type: ignore
 
         if is_compatible():
             model = getattr(transformers, config.architectures[0]).from_pretrained(
-                model_id, torchscript=True
+                model_id, return_dict=False, dtype=torch.float32
             )
             return _DPREncoderWrapper(model)
         else:

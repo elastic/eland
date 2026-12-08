@@ -113,7 +113,6 @@ SUPPORTED_TOKENIZERS = (
     transformers.DistilBertTokenizer,
     transformers.ElectraTokenizer,
     transformers.MobileBertTokenizer,
-    transformers.RetriBertTokenizer,
     transformers.RobertaTokenizer,
     transformers.BartTokenizer,
     transformers.SqueezeBertTokenizer,
@@ -395,7 +394,7 @@ class TransformerModel:
         # use padding in the tokenizer to ensure max length sequences are used for tracing (at call time)
         #  - see: https://huggingface.co/transformers/serialization.html#dummy-inputs-and-standard-lengths
         self._tokenizer = transformers.AutoTokenizer.from_pretrained(
-            self._model_id, token=self._access_token, use_fast=False
+            self._model_id, token=self._access_token
         )
 
         # check for a supported tokenizer
@@ -416,31 +415,28 @@ class TransformerModel:
         vocab_obj = {
             "vocabulary": vocabulary,
         }
-        ranks = getattr(self._tokenizer, "bpe_ranks", {})
-        if len(ranks) > 0:
-            merges = [
-                " ".join(m) for m, _ in sorted(ranks.items(), key=lambda kv: kv[1])
+        backend = getattr(self._tokenizer, "backend_tokenizer", None)
+        if backend is None:
+            return vocab_obj
+
+        tokenizer_model = json.loads(backend.to_str())["model"]
+        if tokenizer_model["type"] == "BPE":
+            if not tokenizer_model.get("merges"):
+                raise ValueError(
+                    f"BPE tokenizer {type(self._tokenizer).__name__} has no merges"
+                )
+            vocab_obj["merges"] = [
+                m if isinstance(m, str) else " ".join(m)
+                for m in tokenizer_model["merges"]
             ]
-            vocab_obj["merges"] = merges
-
-        if isinstance(self._tokenizer, transformers.DebertaV2Tokenizer):
-            sp_model = self._tokenizer._tokenizer.spm
-        else:
-            sp_model = getattr(self._tokenizer, "sp_model", None)
-
-        if sp_model:
-            id_correction = getattr(self._tokenizer, "fairseq_offset", 0)
-            scores = []
-            for _ in range(0, id_correction):
-                scores.append(0.0)
-            for token_id in range(id_correction, len(vocabulary)):
-                try:
-                    scores.append(sp_model.get_score(token_id - id_correction))
-                except IndexError:
-                    scores.append(0.0)
-                    pass
-            if len(scores) > 0:
-                vocab_obj["scores"] = scores
+        elif tokenizer_model["type"] == "Unigram":
+            if not tokenizer_model.get("vocab"):
+                raise ValueError(
+                    f"Unigram tokenizer {type(self._tokenizer).__name__} has no scores"
+                )
+            piece_scores = dict(tokenizer_model["vocab"])
+            scores = [piece_scores.get(token, 0.0) for token in vocabulary]
+            vocab_obj["scores"] = torch.tensor(scores, dtype=torch.float32).tolist()
         return vocab_obj
 
     def _create_tokenization_config(self) -> NlpTokenizationConfig:
@@ -716,7 +712,10 @@ class TransformerModel:
     def _create_traceable_model(self) -> _TransformerTraceableModel:
         if self._task_type == "auto":
             model = transformers.AutoModel.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             maybe_task_type = task_type_from_model_config(model.config)
             if maybe_task_type is None:
@@ -728,28 +727,40 @@ class TransformerModel:
 
         if self._task_type == "text_expansion":
             model = transformers.AutoModelForMaskedLM.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             model = _DistilBertWrapper.try_wrapping(model)
             return _TraceableTextExpansionModel(self._tokenizer, model)
 
         if self._task_type == "fill_mask":
             model = transformers.AutoModelForMaskedLM.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             model = _DistilBertWrapper.try_wrapping(model)
             return _TraceableFillMaskModel(self._tokenizer, model)
 
         elif self._task_type == "ner":
             model = transformers.AutoModelForTokenClassification.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             model = _DistilBertWrapper.try_wrapping(model)
             return _TraceableNerModel(self._tokenizer, model)
 
         elif self._task_type == "text_classification":
             model = transformers.AutoModelForSequenceClassification.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             model = _DistilBertWrapper.try_wrapping(model)
             return _TraceableTextClassificationModel(self._tokenizer, model)
@@ -766,7 +777,10 @@ class TransformerModel:
 
         elif self._task_type == "zero_shot_classification":
             model = transformers.AutoModelForSequenceClassification.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             model = _DistilBertWrapper.try_wrapping(model)
             return _TraceableZeroShotClassificationModel(self._tokenizer, model)
@@ -779,14 +793,20 @@ class TransformerModel:
 
         elif self._task_type == "text_similarity":
             model = transformers.AutoModelForSequenceClassification.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             model = _DistilBertWrapper.try_wrapping(model)
             return _TraceableTextSimilarityModel(self._tokenizer, model)
 
         elif self._task_type == "pass_through":
             model = transformers.AutoModel.from_pretrained(
-                self._model_id, token=self._access_token, torchscript=True
+                self._model_id,
+                token=self._access_token,
+                return_dict=False,
+                dtype=torch.float32,
             )
             return _TraceablePassThroughModel(self._tokenizer, model)
 
