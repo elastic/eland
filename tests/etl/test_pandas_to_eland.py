@@ -138,6 +138,36 @@ class TestPandasToEland:
         pd_df3 = pd_df._append(pd_df2)
         assert_pandas_eland_frame_equal(pd_df3, df2)
 
+    def test_append_with_dense_vector_mapping(self):
+        mapping = {
+            "vector": {"type": "dense_vector", "dims": 3, "similarity": "cosine"}
+        }
+        for doc_id, vector in enumerate(([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])):
+            pandas_to_eland(
+                pd.DataFrame({"vector": [vector]}, index=[str(doc_id)]),
+                es_client=ES_TEST_CLIENT,
+                es_dest_index="test-index",
+                es_if_exists="append",
+                es_refresh=True,
+                es_type_overrides=mapping,
+            )
+
+        assert ES_TEST_CLIENT.count(index="test-index")["count"] == 2
+
+    def test_append_with_incompatible_mapping_override(self):
+        pandas_to_eland(pd_df, es_client=ES_TEST_CLIENT, es_dest_index="test-index")
+
+        with pytest.raises(
+            ValueError, match="column type .*keyword.*not compatible.*long"
+        ):
+            pandas_to_eland(
+                pd_df,
+                es_client=ES_TEST_CLIENT,
+                es_dest_index="test-index",
+                es_if_exists="append",
+                es_type_overrides={"a": {"type": "keyword"}},
+            )
+
     def test_es_if_exists_append_mapping_mismatch_schema_enforcement(self):
         df1 = pandas_to_eland(
             pd_df,
