@@ -44,7 +44,7 @@ def pandas_to_eland(
     es_if_exists: str = "fail",
     es_refresh: bool = False,
     es_dropna: bool = False,
-    es_type_overrides: Mapping[str, str] | None = None,
+    es_type_overrides: Mapping[str, str | dict[str, Any]] | None = None,
     es_verify_mapping_compatibility: bool = True,
     thread_count: int = 4,
     chunksize: int | None = None,
@@ -74,7 +74,7 @@ def pandas_to_eland(
         * True: Remove missing values (see pandas.Series.dropna)
         * False: Include missing values - may cause bulk to fail
     es_type_overrides: dict, default None
-        Dict of field_name: es_data_type that overrides default es data types
+        Column names mapped to Elasticsearch type names or field mapping dictionaries.
     es_verify_mapping_compatibility: bool, default 'True'
         * True: Verify that the dataframe schema matches the Elasticsearch index schema
         * False: Do not verify schema
@@ -301,7 +301,7 @@ def csv_to_eland(  # type: ignore
     es_if_exists: str = "fail",
     es_refresh: bool = False,
     es_dropna: bool = False,
-    es_type_overrides: Mapping[str, str] | None = None,
+    es_type_overrides: Mapping[str, str | dict[str, Any]] | None = None,
     sep=",",
     delimiter=None,
     # Column and Index Locations and Names
@@ -385,7 +385,7 @@ def csv_to_eland(  # type: ignore
         * True: Remove missing values (see pandas.Series.dropna)
         * False: Include missing values - may cause bulk to fail
     es_type_overrides: dict, default None
-        Dict of columns: es_type to override default es datatype mappings
+        Column names mapped to Elasticsearch type names or field mapping dictionaries.
     chunksize
         number of csv rows to read before bulk index into Elasticsearch
 
