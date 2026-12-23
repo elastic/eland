@@ -456,14 +456,6 @@ class DataFrameGroupBy(GroupBy):
         """
         Compute the nunique value for each group.
 
-        Parameters
-        ----------
-        numeric_only: {True, False, None} Default is True
-            Which datatype to be returned
-            - True: Returns all values as float64, NaN/NaT values are removed
-            - None: Returns all values as the same dtype where possible, NaN/NaT are removed
-            - False: Returns all values as the same dtype where possible, NaN/NaT are preserved
-
         Returns
         -------
         pandas.DataFrame
