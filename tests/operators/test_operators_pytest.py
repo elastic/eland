@@ -15,6 +15,11 @@
 #  specific language governing permissions and limitations
 #  under the License.
 
+import copy
+import operator
+
+import pytest
+
 from eland.filter import (
     Equal,
     Greater,
@@ -261,3 +266,18 @@ class TestOperators:
                 ]
             }
         }
+
+    @pytest.mark.parametrize("clause", ["must", "should"])
+    def test_combining_does_not_change_operands(self, clause):
+        op = operator.and_ if clause == "must" else operator.or_
+        a, b, c, d = (Equal("f", v) for v in range(4))
+        left = op(a, b)
+        right = op(c, d)
+        left_before = copy.deepcopy(left.build())
+        right_before = copy.deepcopy(right.build())
+
+        for combined in (op(left, c), op(a, right), op(left, right)):
+            assert combined.build() != left_before
+
+        assert left.build() == left_before
+        assert right.build() == right_before

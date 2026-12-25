@@ -25,33 +25,23 @@ class BooleanFilter:
         self._filter: dict[str, Any] = {}
 
     def __and__(self, x: "BooleanFilter") -> "BooleanFilter":
+        # Extend an existing "must" clause list in a new filter; the operands
+        # may be reused by the caller and must not change.
         if tuple(self.subtree.keys()) == ("must",):
-            if "bool" in self._filter:
-                self.subtree["must"].append(x.build())
-            else:
-                self.subtree["must"].append(x.subtree)
-            return self
+            return QueryFilter({"bool": {"must": [*self.subtree["must"], x.build()]}})
         elif tuple(x.subtree.keys()) == ("must",):
-            if "bool" in x._filter:
-                x.subtree["must"].append(self.build())
-            else:
-                x.subtree["must"].append(self.subtree)
-            return x
+            return QueryFilter({"bool": {"must": [*x.subtree["must"], self.build()]}})
         return AndFilter(self, x)
 
     def __or__(self, x: "BooleanFilter") -> "BooleanFilter":
         if tuple(self.subtree.keys()) == ("should",):
-            if "bool" in x._filter:
-                self.subtree["should"].append(x.build())
-            else:
-                self.subtree["should"].append(x.subtree)
-            return self
+            return QueryFilter(
+                {"bool": {"should": [*self.subtree["should"], x.build()]}}
+            )
         elif tuple(x.subtree.keys()) == ("should",):
-            if "bool" in self._filter:
-                x.subtree["should"].append(self.build())
-            else:
-                x.subtree["should"].append(self.subtree)
-            return x
+            return QueryFilter(
+                {"bool": {"should": [*x.subtree["should"], self.build()]}}
+            )
         return OrFilter(self, x)
 
     def __invert__(self) -> "BooleanFilter":
