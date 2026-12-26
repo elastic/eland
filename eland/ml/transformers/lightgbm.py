@@ -141,6 +141,14 @@ class LGBMForestTransformer(ModelTransformer):
         """
         self.check_model_booster()
         json_dump = self._model.dump_model()
+        self._num_trees = len(json_dump["tree_info"])
+        self._num_iterations = self._num_trees // json_dump["num_tree_per_iteration"]
+        # For example "binary sigmoid:1"
+        self._objective_options = dict(
+            option.split(":", 1)
+            for option in json_dump["objective"].split()
+            if ":" in option
+        )
         return [self.build_tree(i, t) for i, t in enumerate(json_dump["tree_info"])]
 
     def build_aggregator_output(self) -> dict[str, Any]:
@@ -175,7 +183,6 @@ class LGBMForestTransformer(ModelTransformer):
 class LGBMRegressorTransformer(LGBMForestTransformer):
     def __init__(self, model: LGBMRegressor, feature_names: list[str]):
         super().__init__(model.booster_, feature_names)
-        self.n_estimators = model.n_estimators
 
     def is_objective_supported(self) -> bool:
         return self._objective in {
@@ -200,9 +207,7 @@ class LGBMRegressorTransformer(LGBMForestTransformer):
     def build_aggregator_output(self) -> dict[str, Any]:
         if self._model.params["boosting_type"] == "rf":
             return {
-                "weighted_sum": {
-                    "weights": [1.0 / self.n_estimators] * self.n_estimators
-                }
+                "weighted_sum": {"weights": [1.0 / self._num_trees] * self._num_trees}
             }
         return {"weighted_sum": {}}
 
@@ -255,7 +260,15 @@ class LGBMClassifierTransformer(LGBMForestTransformer):
         return "classification"
 
     def build_aggregator_output(self) -> dict[str, Any]:
-        return {"logistic_regression": {}}
+        scale = 1.0
+        if self._objective == "binary":
+            scale = float(self._objective_options.get("sigmoid", 1.0))
+        # Random forests average the trees of each class instead of summing them
+        if self._model.params["boosting_type"] == "rf":
+            scale /= self._num_iterations
+        if scale == 1.0:
+            return {"logistic_regression": {}}
+        return {"logistic_regression": {"weights": [scale] * self._num_trees}}
 
     @property
     def model_type(self) -> str:
