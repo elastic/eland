@@ -15,6 +15,7 @@
 #  specific language governing permissions and limitations
 #  under the License.
 
+import math
 import re
 from typing import Any
 
@@ -61,6 +62,12 @@ class XGBoostForestTransformer(ModelTransformer):
         self._feature_dict = dict(zip(feature_names, range(len(feature_names))))
 
     def get_feature_id(self, feature_id: str) -> int:
+        # A booster trained with feature names reports those names, even ones
+        # that look like the positional "f0", "f1", ... placeholders.
+        if self._model.feature_names is not None:
+            f_id = self._feature_dict.get(feature_id)
+            if f_id is not None:
+                return f_id
         if re.match(r"^f[0-9]+$", feature_id):
             try:
                 return int(feature_id[1:])
@@ -119,11 +126,24 @@ class XGBoostForestTransformer(ModelTransformer):
             target_type=self.determine_target_type(),
         )
 
-    def build_base_score_stump(self) -> Tree:
+    def build_base_score_stump(
+        self, value: float, target_type: str | None = None
+    ) -> Tree:
         return Tree(
             feature_names=self._feature_names,
-            tree_structure=[TreeNode(0, leaf_value=[self._base_score])],
+            target_type=target_type,
+            tree_structure=[TreeNode(0, leaf_value=[value])],
         )
+
+    def base_score_as_margin(self) -> float:
+        """
+        ``base_score`` is given on the output scale. For logistic objectives
+        XGBoost adds its logit to the sum of the leaf values.
+        """
+        base_score = 0.5 if self._base_score is None else self._base_score
+        if self._objective in ("reg:logistic", "binary:logistic"):
+            return math.log(base_score / (1.0 - base_score))
+        return base_score
 
     def build_forest(self) -> list[Tree]:
         """
@@ -148,7 +168,15 @@ class XGBoostForestTransformer(ModelTransformer):
             transformed_trees.append(self.build_tree(tree_nodes))
         # We add this stump as XGBoost adds the base_score to the regression outputs
         if self._objective.partition(":")[0] in ["reg", "rank"]:
-            transformed_trees.append(self.build_base_score_stump())
+            transformed_trees.append(
+                self.build_base_score_stump(self.base_score_as_margin())
+            )
+        elif self._objective == "binary:logistic" and self.base_score_as_margin():
+            transformed_trees.append(
+                self.build_base_score_stump(
+                    self.base_score_as_margin(), self.determine_target_type()
+                )
+            )
         return transformed_trees
 
     def build_aggregator_output(self) -> dict[str, Any]:
